@@ -1,0 +1,14 @@
+# Secrets and local data: never commit these
+.env
+db.sqlite3
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

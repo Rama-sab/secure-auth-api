@@ -1,0 +1,624 @@
+openapi: 3.0.3
+info:
+  title: Secure Authentication API
+  version: 1.0.0
+  description: |-
+    JWT authentication with two roles: ADMIN and SPECIALIST.
+
+    How to try it here: call **POST /api/auth/login/**, copy the `access` value, click **Authorize** (top right) and paste it. Every error uses the format `{"error": {"code": ..., "message": ..., "fields": {...}}}`.
+paths:
+  /api/admin/ping/:
+    get:
+      operationId: admin_ping_retrieve
+      description: 'GET /api/admin/ping/ : sample endpoint only an Admin can reach.'
+      summary: Sample Admin-only endpoint
+      tags:
+      - role demo
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                NotAuthenticated:
+                  value:
+                    error:
+                      code: not_authenticated
+                      message: Authentication credentials were not provided.
+                      fields: {}
+                  summary: not_authenticated
+          description: Missing, invalid, or expired access token.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                PermissionDenied:
+                  value:
+                    error:
+                      code: permission_denied
+                      message: Only Admin users can access this resource.
+                      fields: {}
+                  summary: permission_denied
+          description: Not an Admin.
+  /api/auth/login/:
+    post:
+      operationId: auth_login_create
+      description: The access token carries `user_id`, `role`, `exp`. Unknown email,
+        wrong password and inactive account all return the SAME 401, so the API never
+        reveals whether an email is registered.
+      summary: 'Log in: get an access token and a refresh token'
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Login'
+            examples:
+              Credentials:
+                value:
+                  email: admin@example.com
+                  password: Strong-Pass-2026
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Login'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Login'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+              examples:
+                Tokens:
+                  value:
+                    access: eyJhbGciOi...
+                    refresh: eyJhbGciOi...
+          description: Tokens issued.
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ValidationError:
+                  value:
+                    error:
+                      code: validation_error
+                      message: Some fields are invalid.
+                      fields:
+                        password:
+                        - This field is required.
+                  summary: validation_error
+          description: A field is missing.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                AuthenticationFailed:
+                  value:
+                    error:
+                      code: authentication_failed
+                      message: Invalid email or password.
+                      fields: {}
+                  summary: authentication_failed
+          description: Wrong email or password, or inactive account.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                Throttled:
+                  value:
+                    error:
+                      code: throttled
+                      message: Request was throttled. Expected available in 42 seconds.
+                      fields: {}
+                  summary: throttled
+          description: Too many requests from this client.
+  /api/auth/logout/:
+    post:
+      operationId: auth_logout_create
+      description: Send your access token in the Authorization header and your refresh
+        token in the body. After this, the refresh token can never be used again.
+        The access token stays valid until it expires (at most JWT_ACCESS_MINUTES),
+        so the client should delete it too.
+      summary: 'Log out: blacklist the refresh token'
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Logout'
+            examples:
+              Logout:
+                value:
+                  refresh: eyJhbGciOi...
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Logout'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Logout'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              examples:
+                OK:
+                  value:
+                    message: Logged out successfully.
+          description: Logged out.
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ValidationError:
+                  value:
+                    error:
+                      code: validation_error
+                      message: Some fields are invalid.
+                      fields:
+                        refresh:
+                        - Token is invalid, expired, or already logged out.
+                  summary: validation_error
+          description: Refresh token invalid, already blacklisted, or belongs to someone
+            else.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                NotAuthenticated:
+                  value:
+                    error:
+                      code: not_authenticated
+                      message: Authentication credentials were not provided.
+                      fields: {}
+                  summary: not_authenticated
+          description: Missing, invalid, or expired access token.
+  /api/auth/me/:
+    get:
+      operationId: auth_me_retrieve
+      description: 'GET /api/auth/me/ : who am I? Handy for a frontend after login.'
+      summary: Current user profile
+      tags:
+      - auth
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                NotAuthenticated:
+                  value:
+                    error:
+                      code: not_authenticated
+                      message: Authentication credentials were not provided.
+                      fields: {}
+                  summary: not_authenticated
+          description: Missing, invalid, or expired access token.
+  /api/auth/register/:
+    post:
+      operationId: auth_register_create
+      description: 'Creates a SPECIALIST account. Only an Admin may call this. Any
+        `role`, `is_staff` or `is_superuser` in the body is ignored: the server always
+        sets role = SPECIALIST.'
+      summary: Register a new Specialist (Admin only)
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Register'
+            examples:
+              ValidRequest:
+                value:
+                  email: sara@example.com
+                  full_name: Sara Khalil
+                  password: Blue-Falcon-2026
+                summary: Valid request
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Register'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Register'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              examples:
+                Created:
+                  value:
+                    id: 2
+                    email: sara@example.com
+                    full_name: Sara Khalil
+                    role: SPECIALIST
+                    is_active: true
+                    created_at: '2026-12-08T20:00:00Z'
+                    updated_at: '2026-12-08T20:00:00Z'
+          description: Specialist created.
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ValidationError:
+                  value:
+                    error:
+                      code: validation_error
+                      message: Some fields are invalid.
+                      fields:
+                        email:
+                        - A user with this email already exists.
+                        password:
+                        - This password is too common.
+                  summary: validation_error
+          description: Validation error (bad email, weak password, missing field,
+            or duplicate email).
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                NotAuthenticated:
+                  value:
+                    error:
+                      code: not_authenticated
+                      message: Authentication credentials were not provided.
+                      fields: {}
+                  summary: not_authenticated
+          description: Missing, invalid, or expired access token.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                PermissionDenied:
+                  value:
+                    error:
+                      code: permission_denied
+                      message: Only Admin users can access this resource.
+                      fields: {}
+                  summary: permission_denied
+          description: Logged in, but not an Admin.
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                Throttled:
+                  value:
+                    error:
+                      code: throttled
+                      message: Request was throttled. Expected available in 42 seconds.
+                      fields: {}
+                  summary: throttled
+          description: Too many requests from this client.
+  /api/auth/token/refresh/:
+    post:
+      operationId: auth_token_refresh_create
+      description: The refresh token you send is blacklisted (rotation). Use the NEW
+        one next time.
+      summary: 'Refresh: trade a refresh token for a new access + refresh token'
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+            examples:
+              Refresh:
+                value:
+                  refresh: eyJhbGciOi...
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+          description: New token pair.
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ValidationError:
+                  value:
+                    error:
+                      code: validation_error
+                      message: Some fields are invalid.
+                      fields:
+                        refresh:
+                        - This field is required.
+                  summary: validation_error
+          description: The refresh field is missing.
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                TokenNotValid:
+                  value:
+                    error:
+                      code: token_not_valid
+                      message: Token is blacklisted
+                      fields: {}
+                  summary: token_not_valid
+          description: Refresh token invalid, expired, or already used / blacklisted.
+  /api/health/:
+    get:
+      operationId: health_retrieve
+      description: 'GET /api/health/ : public check that the server is running.'
+      summary: Health check (public)
+      tags:
+      - system
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+          description: ''
+  /api/specialist/ping/:
+    get:
+      operationId: specialist_ping_retrieve
+      description: 'GET /api/specialist/ping/ : sample endpoint only a Specialist
+        can reach.'
+      summary: Sample Specialist-only endpoint
+      tags:
+      - role demo
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                NotAuthenticated:
+                  value:
+                    error:
+                      code: not_authenticated
+                      message: Authentication credentials were not provided.
+                      fields: {}
+                  summary: not_authenticated
+          description: Missing, invalid, or expired access token.
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                PermissionDenied:
+                  value:
+                    error:
+                      code: permission_denied
+                      message: Only Specialist users can access this resource.
+                      fields: {}
+                  summary: permission_denied
+          description: Not a Specialist.
+components:
+  schemas:
+    ErrorInfo:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        fields:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+      required:
+      - code
+      - fields
+      - message
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorInfo'
+      required:
+      - error
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+      - status
+    Login:
+      type: object
+      description: |-
+        Input for POST /api/auth/login/  ->  {"email": "...", "password": "..."}
+
+        The parent class calls Django's authenticate(). It returns None for:
+        unknown email, wrong password, AND inactive accounts. In all three cases
+        we raise the SAME 401 error with the SAME message, so an attacker cannot
+        tell which emails are registered (no user enumeration).
+      properties:
+        email:
+          type: string
+          writeOnly: true
+        password:
+          type: string
+          writeOnly: true
+      required:
+      - email
+      - password
+    Logout:
+      type: object
+      description: |-
+        Input for POST /api/auth/logout/  ->  {"refresh": "..."}
+
+        Checks that the refresh token is valid, not already blacklisted, and belongs
+        to the user who is logging out. save() then puts it on the blacklist.
+      properties:
+        refresh:
+          type: string
+      required:
+      - refresh
+    Message:
+      type: object
+      properties:
+        message:
+          type: string
+      required:
+      - message
+    RefreshRequest:
+      type: object
+      properties:
+        refresh:
+          type: string
+      required:
+      - refresh
+    Register:
+      type: object
+      description: |-
+        Input for POST /api/auth/register/ (only an Admin may call it).
+
+        Mass-assignment protection: the client can ONLY send the three fields below.
+        Anything else in the body ("role": "ADMIN", "is_staff": true, ...) is not a field
+        of this serializer, so DRF ignores it. The role is forced to SPECIALIST in create().
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        full_name:
+          type: string
+          maxLength: 150
+        password:
+          type: string
+          writeOnly: true
+      required:
+      - email
+      - password
+    RoleEnum:
+      enum:
+      - ADMIN
+      - SPECIALIST
+      type: string
+      description: |-
+        * `ADMIN` - Admin
+        * `SPECIALIST` - Specialist
+    TokenPair:
+      type: object
+      properties:
+        access:
+          type: string
+        refresh:
+          type: string
+      required:
+      - access
+      - refresh
+    User:
+      type: object
+      description: How a user looks in our responses. The password is simply not in
+        the list.
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        full_name:
+          type: string
+          readOnly: true
+        role:
+          allOf:
+          - $ref: '#/components/schemas/RoleEnum'
+          readOnly: true
+        is_active:
+          type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - email
+      - full_name
+      - id
+      - is_active
+      - role
+      - updated_at
+  securitySchemes:
+    jwtAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
